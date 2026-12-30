@@ -155,6 +155,20 @@
     </details>
   </div>
 
+  <div id="exportModal" class="card" style="display:none;">
+    <div class="row row-between">
+      <b style="font-size:14px;">CSV 数据导出</b>
+      <button id="btnCloseExport" style="flex:0; min-width:auto; padding:4px 10px;">关闭</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <button id="btnShareCsv" class="primary">系统分享/存到文件</button>
+      <button id="btnCopyCsv">复制 CSV</button>
+      <button id="btnDownloadCsv">浏览器下载</button>
+    </div>
+    <textarea id="csvPreview" readonly style="width:100%; height:120px; margin-top:8px; font-family:ui-monospace,Consolas,monospace; font-size:11px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:6px;"></textarea>
+    <div id="exportTip" class="tip" style="margin-top:4px;">iPhone Bluefy 若无法直接下载，请点「系统分享/存到文件」或「复制 CSV」。</div>
+  </div>
+
   <div class="tip">
     提示：请使用 <b>Android Chrome / Edge</b> 并通过 <b>HTTPS</b>（或 localhost）打开。协议仅提供实时值，无历史记录；需要保存曲线请点「记录CSV」后再点「导出」。
   </div>
@@ -519,16 +533,84 @@ function toggleRec() {
   }
 }
 
-function exportCSV() {
-  if (!records.length) return;
+function buildCSV() {
   const cols = Object.keys(records[0]);
-  const csv = '\uFEFF' + [cols.join(','), ...records.map(r => cols.map(k => r[k] ?? '').join(','))].join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  return [cols.join(','), ...records.map(r => cols.map(k => r[k] ?? '').join(','))].join('\n');
+}
+
+function getCsvFilename() {
+  return `ls330_ble_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
+}
+
+function triggerDownload(csvText, filename) {
+  const blob = new Blob(['\uFEFF' + csvText], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `ls330_ble_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  const ta = $('csvPreview');
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  try { return document.execCommand('copy'); } catch { return false; }
+}
+
+async function exportCSV() {
+  if (!records.length) {
+    log('暂无记录可导出，请先点击「记录CSV」采集数据');
+    return;
+  }
+  const csvText = buildCSV();
+  const filename = getCsvFilename();
+  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+  // 打开导出面板（确保在 Bluefy 等 iOS WebView 中永远有反馈）
+  $('csvPreview').value = csvText;
+  $('exportModal').style.display = 'block';
+  $('exportTip').textContent = `已生成 ${records.length} 条记录（${filename}）。`;
+  $('exportModal').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  log(`已生成 CSV，共 ${records.length} 条`);
+
+  // 非 iOS 桌面/Android 浏览器直接触发下载；iOS 优先弹窗让用户选「系统分享/复制」
+  if (!isIOS) {
+    triggerDownload(csvText, filename);
+  }
+}
+
+async function shareCSV() {
+  if (!records.length) return;
+  const csvText = buildCSV();
+  const filename = getCsvFilename();
+  try {
+    const file = new File(['\uFEFF' + csvText], filename, { type: 'text/csv;charset=utf-8' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: filename });
+      $('exportTip').textContent = '已调起系统分享。';
+      return;
+    }
+    if (navigator.share) {
+      await navigator.share({ title: filename, text: csvText });
+      $('exportTip').textContent = '已调起系统分享（文本）。';
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    log(`系统分享失败: ${e.message}`);
+  }
+  $('exportTip').textContent = '当前浏览器不支持系统分享，请点「复制 CSV」。';
 }
 
 $('btnConnect').onclick = connectBLE;
@@ -543,6 +625,17 @@ $('btnRead').onclick = sendRead;
 $('btnPoll').onclick = togglePoll;
 $('btnRec').onclick = toggleRec;
 $('btnExport').onclick = exportCSV;
+$('btnCloseExport').onclick = () => { $('exportModal').style.display = 'none'; };
+$('btnShareCsv').onclick = shareCSV;
+$('btnCopyCsv').onclick = async () => {
+  const ok = await copyText($('csvPreview').value);
+  $('exportTip').textContent = ok ? '已复制到剪贴板，可直接粘贴到备忘录/微信/Excel。' : '自动复制失败，请在下方文本框长按全选复制。';
+};
+$('btnDownloadCsv').onclick = () => {
+  if (!records.length) return;
+  triggerDownload($('csvPreview').value, getCsvFilename());
+  $('exportTip').textContent = '已触发浏览器下载（若无反应请用「系统分享」或「复制 CSV」）。';
+};
 $('selWrite').onchange = e => { writeChar = writeChars[+e.target.value]; log(`切换写入特征: ${writeChar.uuid}`); };
 $('selNotify').onchange = async e => { await bindNotify(notifyChars[+e.target.value]); };
 
