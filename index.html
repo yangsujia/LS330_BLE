@@ -94,6 +94,12 @@
     </div>
     <div id="envWarn" class="warn-box" style="margin-top:8px;"></div>
     <div class="row" style="margin-top:10px;">
+      <div class="field">
+        <label>设备名前缀过滤（如 LS，留空显示全部）</label>
+        <input id="inpPrefix" type="text" value="LS" placeholder="例如 LS 或 LS330，留空显示全部">
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px;">
       <button id="btnConnect" class="primary">连接蓝牙</button>
       <button id="btnMock">模拟演示</button>
     </div>
@@ -446,11 +452,12 @@ async function connectBLE() {
   }
   try {
     mockMode = false;
-    log('正在扫描蓝牙设备...');
-    device = await navigator.bluetooth.requestDevice({
-      acceptAllDevices: true,
-      optionalServices: KNOWN_SERVICES,
-    });
+    const prefix = $('inpPrefix').value.trim();
+    const opts = prefix
+      ? { filters: [{ namePrefix: prefix }], optionalServices: KNOWN_SERVICES }
+      : { acceptAllDevices: true, optionalServices: KNOWN_SERVICES };
+    log(prefix ? `正在扫描名称以 "${prefix}" 开头的设备...` : '正在扫描全部蓝牙设备...');
+    device = await navigator.bluetooth.requestDevice(opts);
     device.addEventListener('gattserverdisconnected', () => {
       stopPoll();
       setConnectedUI(false, '已断开');
