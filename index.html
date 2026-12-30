@@ -151,6 +151,10 @@
   <div class="card">
     <details open>
       <summary>通信日志</summary>
+      <div class="row" style="margin-top:8px;">
+        <button id="btnCopyLog" style="padding:6px 10px; font-size:13px;">复制日志</button>
+        <button id="btnClearLog" style="padding:6px 10px; font-size:13px;">清空日志</button>
+      </div>
       <div id="logBox" class="log" style="margin-top:8px;">等待连接...</div>
     </details>
   </div>
@@ -554,17 +558,32 @@ function triggerDownload(csvText, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-async function copyText(text) {
+async function copyText(text, fallbackEl) {
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(text);
       return true;
     }
   } catch {}
-  const ta = $('csvPreview');
-  ta.focus();
-  ta.select();
-  ta.setSelectionRange(0, text.length);
+  if (fallbackEl && typeof fallbackEl.select === 'function') {
+    fallbackEl.focus();
+    fallbackEl.select();
+    fallbackEl.setSelectionRange(0, text.length);
+  } else {
+    const tmp = document.createElement('textarea');
+    tmp.value = text;
+    tmp.setAttribute('readonly', '');
+    tmp.style.position = 'fixed';
+    tmp.style.opacity = '0';
+    document.body.appendChild(tmp);
+    tmp.focus();
+    tmp.select();
+    tmp.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    document.body.removeChild(tmp);
+    return ok;
+  }
   try { return document.execCommand('copy'); } catch { return false; }
 }
 
@@ -628,8 +647,17 @@ $('btnExport').onclick = exportCSV;
 $('btnCloseExport').onclick = () => { $('exportModal').style.display = 'none'; };
 $('btnShareCsv').onclick = shareCSV;
 $('btnCopyCsv').onclick = async () => {
-  const ok = await copyText($('csvPreview').value);
+  const ok = await copyText($('csvPreview').value, $('csvPreview'));
   $('exportTip').textContent = ok ? '已复制到剪贴板，可直接粘贴到备忘录/微信/Excel。' : '自动复制失败，请在下方文本框长按全选复制。';
+};
+$('btnCopyLog').onclick = async () => {
+  const txt = $('logBox').textContent || '';
+  const ok = await copyText(txt, null);
+  $('btnCopyLog').textContent = ok ? '已复制 ✓' : '复制失败';
+  setTimeout(() => { $('btnCopyLog').textContent = '复制日志'; }, 1500);
+};
+$('btnClearLog').onclick = () => {
+  $('logBox').textContent = '';
 };
 $('btnDownloadCsv').onclick = () => {
   if (!records.length) return;
