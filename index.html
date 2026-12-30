@@ -101,7 +101,6 @@
     </div>
     <div class="row" style="margin-top:8px;">
       <button id="btnConnect" class="primary">连接蓝牙</button>
-      <button id="btnMock">模拟演示</button>
     </div>
     <details id="uuidPanel" style="margin-top:10px; display:none;">
       <summary>高级：手动切换特征 UUID</summary>
@@ -194,7 +193,7 @@ const KNOWN_SERVICES = [
 let device = null, server = null, writeChar = null, notifyChar = null;
 let writeChars = [], notifyChars = [];
 let rxBuf = new Uint8Array(0);
-let pollTimer = null, recording = false, records = [], mockTick = 0, mockMode = false;
+let pollTimer = null, recording = false, records = [];
 
 const $ = id => document.getElementById(id);
 
@@ -202,7 +201,7 @@ function checkEnv() {
   const warn = $('envWarn');
   if (!navigator.bluetooth) {
     warn.style.display = 'block';
-    warn.textContent = '当前浏览器不支持 Web Bluetooth（iPhone Safari、微信内置浏览器均不支持）。请换用 Android Chrome / Edge，或先点「模拟演示」体验界面。';
+    warn.textContent = '当前浏览器不支持 Web Bluetooth（iPhone Safari、微信内置浏览器均不支持）。请换用 Android Chrome / Edge 或 iPhone Bluefy 打开。';
   } else if (!window.isSecureContext) {
     warn.style.display = 'block';
     warn.textContent = '当前不是 HTTPS 安全上下文，浏览器会禁止蓝牙访问。请部署到 HTTPS 地址（如 GitHub Pages）或使用 localhost 打开。';
@@ -381,46 +380,11 @@ function onIncomingChunk(chunk) {
   }
 }
 
-function buildMockFrame(detail) {
-  const buf = new Uint8Array(FRAME_LEN);
-  const dv = new DataView(buf.buffer);
-  dv.setUint8(0, HEADER); dv.setUint8(1, FUNC);
-  dv.setUint16(2, detail, true); dv.setUint16(4, DATA_LEN, true);
-  if (detail === DETAIL_NORMAL) {
-    const lux = 752.1 + (mockTick++ % 10) * 1.4;
-    dv.setFloat32(6, lux, true);
-    dv.setFloat32(10, 789.4, true);
-    dv.setFloat32(14, 170.8, true);
-    dv.setFloat32(18, 631.1, true);
-    dv.setUint32(22, 6457, true);
-    dv.setUint16(26, 1, true);
-    dv.setUint16(28, 60000, true);
-    dv.setUint16(30, 89, true);
-    dv.setUint16(32, 3130, true);
-    dv.setUint16(34, 3290, true);
-    dv.setUint16(36, 950, true);
-    dv.setUint16(38, 256, true);
-    dv.setUint16(40, 480, true);
-    dv.setUint16(42, 23, true);
-    dv.setUint16(44, 36, true);
-  } else {
-    const p = 9.785 + (mockTick++ % 10) * 0.05;
-    dv.setFloat32(6, p, true); dv.setFloat32(10, 10.283, true);
-    dv.setFloat32(14, 2.242, true); dv.setFloat32(18, 8.212, true);
-    dv.setFloat32(22, 2.691, true); dv.setFloat32(26, 5.071, true);
-    dv.setFloat32(30, 2.023, true); dv.setFloat32(34, 8.352, true);
-    dv.setFloat32(38, 1.2, true); dv.setFloat32(42, 0.8, true);
-    dv.setUint16(170, 256, true); dv.setUint16(172, 480, true);
-  }
-  dv.setUint16(FRAME_LEN - 2, crc16Modbus(buf, FRAME_LEN - 2), true);
-  return buf;
-}
-
 function setConnectedUI(on, label) {
   $('btnRead').disabled = !on;
   $('btnPoll').disabled = !on;
   $('btnRec').disabled = !on;
-  $('btnConnect').textContent = on && !mockMode ? '断开' : '连接蓝牙';
+  $('btnConnect').textContent = on ? '断开' : '连接蓝牙';
   const b = $('statusBadge');
   b.textContent = label;
   b.className = 'badge ' + (on ? 'ok' : '');
@@ -430,10 +394,6 @@ async function sendRead() {
   const detail = $('selMode').value === 'normal' ? DETAIL_NORMAL : DETAIL_PLANT;
   const req = buildRequest(detail);
   log(`TX: ${toHex(req)}`);
-  if (mockMode) {
-    onIncomingChunk(buildMockFrame(detail));
-    return;
-  }
   if (!writeChar) { log('未选择写入特征'); return; }
   rxBuf = new Uint8Array(0);
   try {
@@ -469,7 +429,6 @@ async function connectBLE() {
     return;
   }
   try {
-    mockMode = false;
     const prefix = $('inpPrefix').value.trim();
     const opts = prefix
       ? { filters: [{ namePrefix: prefix }], optionalServices: KNOWN_SERVICES }
@@ -633,13 +592,6 @@ async function shareCSV() {
 }
 
 $('btnConnect').onclick = connectBLE;
-$('btnMock').onclick = () => {
-  stopPoll();
-  mockMode = true;
-  setConnectedUI(true, '模拟模式');
-  log('已进入模拟模式');
-  sendRead();
-};
 $('btnRead').onclick = sendRead;
 $('btnPoll').onclick = togglePoll;
 $('btnRec').onclick = toggleRec;
