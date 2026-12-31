@@ -340,6 +340,11 @@ function parseFrame(frame) {
   throw new Error(`未知 detail: 0x${detail.toString(16)}`);
 }
 
+function formatLocalTime(d = new Date()) {
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+}
+
 function renderResult(res) {
   $('kpiVal').textContent = res.main;
   $('kpiUnit').textContent = res.unit;
@@ -348,7 +353,7 @@ function renderResult(res) {
     `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`
   ).join('');
   if (recording) {
-    records.push({ time: new Date().toISOString().replace('T', ' ').slice(0, 23), ...res.row });
+    records.push({ time: formatLocalTime(), ...res.row });
     $('btnRec').textContent = `停止(${records.length})`;
     $('btnExport').disabled = false;
   }
@@ -502,7 +507,7 @@ function buildCSV() {
 }
 
 function getCsvFilename() {
-  return `ls330_ble_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.csv`;
+  return `ls330_ble_${formatLocalTime().slice(0, 19).replace(/[: ]/g, '-')}.csv`;
 }
 
 function triggerDownload(csvText, filename) {
